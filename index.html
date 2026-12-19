@@ -36,6 +36,11 @@
             background: linear-gradient(90deg, #94a3b8, #f1f5f9, #64748b);
             box-shadow: 1px 0 3px rgba(0,0,0,0.5);
         }
+        /* 모바일 터치 반응성 개선 (300ms 클릭 지연 제거 및 오작동 방지) */
+        button, .fret-note-btn, .level-card, .tuner-note-btn, .quick-q-btn {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
         ::-webkit-scrollbar {
             width: 6px;
             height: 6px;
@@ -1198,14 +1203,19 @@
             html += `</div>`;
             container.innerHTML = html;
 
-            // 지판 버튼 이벤트 바인딩 (인라인 onclick 대신 안정적인 이벤트 리스너 사용)
+            // 지판 버튼 이벤트 바인딩 (마우스 클릭 + 모바일 터치 통합 대응)
             container.querySelectorAll(".fret-note-btn").forEach(btn => {
-                btn.addEventListener("click", () => {
+                const triggerNote = (e) => {
+                    if (e.type === "touchstart") {
+                        // 스크롤과 구분하기 위해 touchstart 시에는 바로 소리만 재생하고 클릭 중복 방지
+                        e.preventDefault();
+                    }
                     const s = parseInt(btn.dataset.string, 10);
                     const f = parseInt(btn.dataset.fret, 10);
                     const freq = parseFloat(btn.dataset.freq);
                     handleFretClick(s, f, freq);
-                });
+                };
+                btn.addEventListener("pointerdown", triggerNote);
             });
         }
 
@@ -1236,7 +1246,8 @@
             `).join("");
 
             container.querySelectorAll(".tuner-note-btn").forEach(btn => {
-                btn.addEventListener("click", () => {
+                btn.addEventListener("pointerdown", (e) => {
+                    e.preventDefault();
                     const note = btn.dataset.note;
                     playGuitarSound(note);
                     // 가상 테스트를 위해 튜너 게이지에도 기준음 반영
