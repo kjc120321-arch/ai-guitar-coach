@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 기타 마스터 클래스 Pro - 실시간 코칭 & 정밀 피치 분석</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (기타 사운드 & 메트로놈 합성용) 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Font Awesome (아이콘용) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #0b1120;
+            color: #f8fafc;
+        }
+        /* 프렛보드 커스텀 스타일 */
+        .fretboard-wood {
+            background: linear-gradient(180deg, #3e2723 0%, #231411 100%);
+            box-shadow: inset 0 0 24px rgba(0,0,0,0.85);
+        }
+        .guitar-string {
+            background: linear-gradient(90deg, #d4af37, #f3e5ab, #d4af37);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.6);
+            transition: transform 0.05s ease, background 0.1s ease;
+        }
+        .guitar-string.plucked {
+            transform: scaleY(2.0);
+            background: #38bdf8;
+        }
+        .fret-wire {
+            background: linear-gradient(90deg, #94a3b8, #f1f5f9, #64748b);
+            box-shadow: 1px 0 3px rgba(0,0,0,0.5);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 네비게이션 및 컨트롤 바 -->
+    <header class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- 로고 -->
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center text-slate-950 shadow-lg shadow-amber-500/20">
+                    <i class="fa-solid fa-guitar text-xl"></i>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">AI Guitar Coach</h1>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">PRO</span>
+                    </div>
+                    <p class="text-xs text-slate-400 hidden sm:block">정밀 오디오 피치 분석 & Gemini AI 실시간 코칭</p>
+                </div>
+            </div>
+
+            <!-- 우측 컨트롤: 메트로놈 + BPM 조절 + 튜너 모드 + API 키 + 마이크 -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <!-- 메트로놈 컨트롤 박스 -->
+                <div class="flex items-center bg-slate-800/90 rounded-xl p-1 border border-slate-700">
+                    <button id="btn-metronome" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-700 text-slate-200 text-xs font-semibold transition flex items-center space-x-1.5">
+                        <i class="fa-solid fa-stopwatch text-amber-400"></i>
+                        <span id="metronome-text">메트로놈</span>
+                    </button>
+                    <input type="range" id="bpm-slider" min="50" max="180" value="90" class="w-16 sm:w-20 mx-2 accent-amber-500 cursor-pointer" title="템포(BPM) 조절">
+                    <span id="bpm-display" class="text-xs font-mono text-amber-400 pr-2">90 BPM</span>
+                    <!-- 4박자 시각 LED -->
+                    <div class="flex space-x-1 pr-2" id="beat-leds">
+                        <span class="w-2 h-2 rounded-full bg-slate-600 transition-colors"></span>
+                        <span class="w-2 h-2 rounded-full bg-slate-600 transition-colors"></span>
+                        <span class="w-2 h-2 rounded-full bg-slate-600 transition-colors"></span>
+                        <span class="w-2 h-2 rounded-full bg-slate-600 transition-colors"></span>
+                    </div>
+                </div>
+
+                <!-- 튜너 토글 버튼 -->
+                <button id="btn-tuner-mode" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold border border-slate-700 transition flex items-center space-x-1.5">
+                    <i class="fa-solid fa-sliders text-sky-400"></i>
+                    <span>표준 튜너</span>
+                </button>
+
+                <!-- API 키 설정 버튼 (로컬 HTML 실행용) -->
+                <button id="btn-api-settings" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs sm:text-sm font-semibold border border-indigo-500/30 transition flex items-center space-x-1.5" title="로컬 실행 시 Gemini API 키 설정">
+                    <i class="fa-solid fa-key text-indigo-400"></i>
+                    <span class="hidden md:inline">API 키</span>
+                </button>
+
+                <!-- 마이크 켜기/끄기 버튼 -->
+                <button id="btn-mic-toggle" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-600/20 transition flex items-center space-x-2">
+                    <i class="fa-solid fa-microphone"></i>
+                    <span id="mic-btn-text">마이크 켜기</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- API 키 설정 패널 -->
+    <div id="api-key-panel" class="hidden bg-indigo-950/90 border-b border-indigo-500/40 shadow-2xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="text-xs text-indigo-200">
+                <span class="font-bold text-white"><i class="fa-solid fa-circle-info mr-1 text-indigo-400"></i>로컬 HTML 실행 안내:</span>
+                브라우저에서 직접 HTML 파일을 여신 경우 본인의 Google Gemini API 키를 입력하면 실제 AI 코치가 작동합니다. (캔버스 미리보기에서는 비워두셔도 자동 연결됩니다.)
+            </div>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+                <input type="password" id="input-gemini-key" placeholder="AIzaSy... API 키 입력" class="flex-1 sm:w-64 bg-slate-900 border border-indigo-500/40 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400">
+                <button id="btn-save-api-key" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shrink-0">저장</button>
+                <button id="btn-clear-api-key" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs shrink-0">초기화</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 표준 6줄 튜너 모달/패널 -->
+    <div id="tuner-panel" class="hidden bg-slate-900 border-b border-sky-500/30 shadow-2xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div class="flex items-center space-x-3">
+                    <span class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 text-xs font-bold shrink-0">정밀 기타 튜닝계 활성</span>
+                    <span class="text-xs text-slate-300">기타 줄을 튕기면 가장 가까운 음을 자동으로 잡아 조율 상태를 보여줍니다. 버튼을 누르면 기준음이 재생됩니다.</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2" id="tuner-string-buttons">
+                    <!-- JS로 6~1번줄 버튼 생성 -->
+                </div>
+            </div>
+
+            <!-- 아날로그/디지털 정밀 튜닝계 바늘 게이지 -->
+            <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-5">
+                <!-- 왼쪽: 감지된 음정 & 주파수 -->
+                <div class="flex items-center space-x-4 shrink-0">
+                    <div id="tuner-note-circle" class="w-16 h-16 rounded-2xl bg-slate-900 border-2 border-slate-700 flex flex-col items-center justify-center transition-colors">
+                        <span id="tuner-current-note" class="text-2xl font-black text-white">--</span>
+                        <span id="tuner-current-string" class="text-[10px] text-slate-400">대기</span>
+                    </div>
+                    <div>
+                        <div id="tuner-status-label" class="text-sm font-bold text-slate-300">줄을 튕겨주세요</div>
+                        <div class="text-xs text-slate-400 mt-0.5">
+                            현재: <span id="tuner-current-freq" class="font-mono text-sky-300">0.0 Hz</span>
+                            <span class="mx-1.5 text-slate-600">|</span>
+                            오차: <span id="tuner-current-cents" class="font-mono text-amber-300">0c</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 가운데: 바늘형 Cents 게이지 -->
+                <div class="flex-1 w-full max-w-xl">
+                    <div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
+                        <span>-50c (낮음·조이기)</span>
+                        <span class="text-emerald-400 font-bold">0c (정확)</span>
+                        <span>+50c (높음·풀기)</span>
+                    </div>
+                    <div class="relative h-6 bg-slate-900 rounded-full border border-slate-700 overflow-hidden flex items-center">
+                        <!-- 중앙 허용 구간 -->
+                        <div class="absolute left-1/2 -translate-x-1/2 w-[24%] h-full bg-emerald-500/15 border-x border-emerald-500/30"></div>
+                        <!-- 눈금선 -->
+                        <div class="w-full flex justify-between px-4 pointer-events-none opacity-40">
+                            <span class="w-px h-2 bg-slate-400"></span>
+                            <span class="w-px h-3 bg-slate-300"></span>
+                            <span class="w-px h-2 bg-slate-400"></span>
+                            <span class="w-px h-4 bg-emerald-400"></span>
+                            <span class="w-px h-2 bg-slate-400"></span>
+                            <span class="w-px h-3 bg-slate-300"></span>
+                            <span class="w-px h-2 bg-slate-400"></span>
+                        </div>
+                        <!-- 움직이는 튜닝 바늘 -->
+                        <div id="tuner-needle" class="w-2.5 h-full rounded-full bg-sky-400 shadow-lg shadow-sky-400/50 absolute top-0 -translate-x-1/2 transition-all duration-100" style="left: 50%"></div>
+                    </div>
+                </div>
+
+                <!-- 오른쪽: 조율 액션 안내 배지 -->
+                <div id="tuner-action-pill" class="px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 shrink-0 text-center min-w-[110px]">
+                    조율 대기 중
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. 등급(레벨) 선택 섹션 -->
+        <section>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400">1단계: 학습 등급 선택</h2>
+                <span id="current-level-badge" class="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">Lv.1 입문자 과정</span>
+            </div>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" id="level-selector">
+                <!-- 입문자 -->
+                <button data-level="novice" class="level-card active text-left p-4 rounded-2xl bg-slate-800/80 border-2 border-amber-500 transition-all hover:bg-slate-800 shadow-lg">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-lg bg-amber-500 text-slate-950">Lv.1 입문자</span>
+                        <i class="fa-solid fa-seedling text-amber-400"></i>
+                    </div>
+                    <h3 class="font-bold text-white text-base sm:text-lg">기타와 친해지기</h3>
+                    <p class="text-xs text-slate-400 mt-1">개방현 튜닝, 줄 번호 익히기, 기본 피킹</p>
+                </button>
+
+                <!-- 초보자 -->
+                <button data-level="beginner" class="level-card text-left p-4 rounded-2xl bg-slate-800/40 border border-slate-700/80 transition-all hover:bg-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-lg bg-sky-500/20 text-sky-400">Lv.2 초보자</span>
+                        <i class="fa-solid fa-music text-sky-400"></i>
+                    </div>
+                    <h3 class="font-bold text-white text-base sm:text-lg">필수 오픈 코드</h3>
+                    <p class="text-xs text-slate-400 mt-1">C, G, Am, D 코드 운지 및 구성음 판정</p>
+                </button>
+
+                <!-- 중급자 -->
+                <button data-level="intermediate" class="level-card text-left p-4 rounded-2xl bg-slate-800/40 border border-slate-700/80 transition-all hover:bg-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-lg bg-purple-500/20 text-purple-400">Lv.3 중급자</span>
+                        <i class="fa-solid fa-bolt text-purple-400"></i>
+                    </div>
+                    <h3 class="font-bold text-white text-base sm:text-lg">바레 코드 & 스케일</h3>
+                    <p class="text-xs text-slate-400 mt-1">F 바레 코드 정복, 펜타토닉 스케일</p>
+                </button>
+
+                <!-- 고급자 -->
+                <button data-level="advanced" class="level-card text-left p-4 rounded-2xl bg-slate-800/40 border border-slate-700/80 transition-all hover:bg-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-lg bg-rose-500/20 text-rose-400">Lv.4 고급자</span>
+                        <i class="fa-solid fa-crown text-rose-400"></i>
+                    </div>
+                    <h3 class="font-bold text-white text-base sm:text-lg">즉흥 연주 & 테크닉</h3>
+                    <p class="text-xs text-slate-400 mt-1">온음 초킹(벤딩), 재즈 텐션 아르페지오</p>
+                </button>
+            </div>
+        </section>
+
+        <!-- 2. 메인 연습 대시보드 (레슨 카드 7컬럼 + 실시간 오디오 피치 분석기 5컬럼) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- 왼쪽: 현재 커리큘럼 & 미션 카드 (7컬럼) -->
+            <div class="lg:col-span-7 bg-slate-800/60 border border-slate-700/80 rounded-3xl p-5 sm:p-6 flex flex-col justify-between shadow-xl">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                            <span id="lesson-type-badge" class="text-xs font-bold uppercase tracking-wider text-amber-400">단음 집중 레슨</span>
+                        </div>
+                        <select id="lesson-select" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-1.5 focus:outline-none focus:border-amber-500">
+                        </select>
+                    </div>
+
+                    <h2 id="lesson-title" class="text-xl sm:text-2xl font-bold text-white mb-2">6번줄(E2) 개방현 맑게 소리내기</h2>
+                    <p id="lesson-desc" class="text-sm text-slate-300 leading-relaxed mb-5">
+                        가장 굵은 6번줄을 왼손으로 누르지 않은 상태(개방현)에서 피크나 엄지로 튕겨보세요.
+                    </p>
+
+                    <!-- 목표 음/코드 및 시범 듣기 박스 -->
+                    <div class="bg-slate-900/90 rounded-2xl p-4 border border-slate-700/70 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div class="flex items-center space-x-4">
+                            <div class="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col items-center justify-center shrink-0">
+                                <span class="text-[10px] text-amber-400 font-semibold">목표 음/코드</span>
+                                <span id="target-note-display" class="text-xl font-extrabold text-white">E2</span>
+                            </div>
+                            <div>
+                                <div class="text-xs text-slate-400">운지 및 연주 가이드</div>
+                                <div id="fingering-guide" class="text-sm font-semibold text-slate-200 mt-0.5">6번줄 개방현 (0 프렛)</div>
+                                <div id="target-freq-display" class="text-xs text-slate-500 mt-0.5">기준 주파수: 82.4 Hz</div>
+                            </div>
+                        </div>
+
+                        <button id="btn-play-demo" class="w-full sm:w-auto px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/20 shrink-0">
+                            <i class="fa-solid fa-volume-high"></i>
+                            <span>시범 소리 듣기</span>
+                        </button>
+                    </div>
+
+                    <!-- 실전 연습 체크 포인트 -->
+                    <div id="lesson-tip-box" class="mt-3 px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-200 flex items-center space-x-2">
+                        <i class="fa-solid fa-lightbulb text-sky-400 shrink-0"></i>
+                        <span id="lesson-tip-text">프렛 쇠막대 바로 옆을 손가락 끝으로 수직으로 누르면 가장 맑은 소리가 납니다.</span>
+                    </div>
+                </div>
+
+                <!-- 연습 진행률(숙련도) 및 다음 단계 버튼 -->
+                <div class="mt-6 pt-4 border-t border-slate-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex-1">
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="text-slate-400 font-medium">현재 레슨 숙련도 <span class="text-[11px] text-slate-500">(정확한 음정 유지 시 상승)</span></span>
+                            <span id="practice-progress-text" class="text-amber-400 font-bold">0%</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700/60">
+                            <div id="practice-progress-bar" class="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <button id="btn-next-lesson" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center space-x-1.5 shrink-0">
+                        <span>다음 레슨</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 오른쪽: 실시간 오디오 피치 분석기 & 즉각 피드백 (5컬럼) -->
+            <div class="lg:col-span-5 bg-slate-800/60 border border-slate-700/80 rounded-3xl p-5 sm:p-6 flex flex-col justify-between shadow-xl">
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                            <i class="fa-solid fa-wave-square text-sky-400"></i>
+                            <span>실시간 사운드 분석기</span>
+                        </h3>
+                        <span id="mic-status-pill" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300">대기 중</span>
+                    </div>
+
+                    <!-- 오디오 파형 캔버스 -->
+                    <div class="relative bg-slate-950 rounded-2xl border border-slate-800 overflow-hidden h-24 mb-3">
+                        <canvas id="audio-visualizer" class="w-full h-full block"></canvas>
+                        <div id="visualizer-placeholder" class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 px-4 text-center">
+                            상단의 [마이크 켜기]를 누르거나 아래 지판을 클릭하세요
+                        </div>
+                    </div>
+
+                    <!-- Cents 튜닝 바 (시각적 피치 오차 게이지) -->
+                    <div class="mb-3 bg-slate-900/90 px-3 py-2 rounded-xl border border-slate-800">
+                        <div class="flex justify-between text-[10px] text-slate-500 mb-1">
+                            <span>낮음 (-50c)</span>
+                            <span class="text-emerald-400 font-bold">정확함 (0)</span>
+                            <span>높음 (+50c)</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-800 rounded-full relative overflow-hidden">
+                            <div class="w-0.5 h-full bg-emerald-400 absolute left-1/2 -translate-x-1/2 z-10"></div>
+                            <div id="cents-indicator" class="w-3 h-3 rounded-full bg-sky-400 absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-75" style="left: 50%"></div>
+                        </div>
+                    </div>
+
+                    <!-- 감지된 음정 & 정확도 게이지 -->
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div class="bg-slate-900/90 p-2.5 rounded-2xl border border-slate-800 text-center">
+                            <div class="text-[11px] text-slate-400">감지된 음정</div>
+                            <div id="detected-note" class="text-2xl font-black text-sky-400 mt-0.5">--</div>
+                            <div id="detected-freq" class="text-[11px] text-slate-500">0.0 Hz</div>
+                        </div>
+                        <div class="bg-slate-900/90 p-2.5 rounded-2xl border border-slate-800 text-center">
+                            <div class="text-[11px] text-slate-400">실시간 판정</div>
+                            <div id="accuracy-status" class="text-base font-bold text-slate-300 mt-1.5">연주 대기</div>
+                            <div id="cents-offset" class="text-[11px] text-slate-500">0 cents</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 실시간 즉각 피드백 배너 -->
+                <div id="instant-feedback-box" class="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm text-slate-300 flex items-start space-x-2.5">
+                    <i class="fa-solid fa-circle-info text-amber-400 mt-0.5 text-base"></i>
+                    <p id="instant-feedback-text">기타를 연주하면 음정 정확도와 코드 구성음을 실시간으로 판정해 드립니다.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 인터랙티브 가상 기타 프렛보드 -->
+        <section class="bg-slate-800/60 border border-slate-700/80 rounded-3xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                        <i class="fa-solid fa-guitar text-amber-400"></i>
+                        <span>인터랙티브 지판 (12-Fret Fretboard)</span>
+                    </h3>
+                    <p class="text-xs text-slate-400">노란색 점은 현재 레슨의 운지 위치입니다. 각 칸을 클릭하면 실제 기타 소리가 나며 판정 테스트를 할 수 있습니다.</p>
+                </div>
+                <div class="flex items-center space-x-3 text-xs">
+                    <span class="flex items-center space-x-1"><span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span><span class="text-slate-300">목표 운지</span></span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto pb-2">
+                <div id="fretboard-container" class="min-w-[780px] fretboard-wood rounded-2xl p-4 border-2 border-amber-950 relative select-none">
+                    <!-- JS로 동적 생성 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. AI 전담 코치 섹션 (실제 Gemini API 연동 + 멀티턴 대화 + 음성 읽기) -->
+        <section class="bg-gradient-to-br from-slate-800/90 to-slate-900/90 border border-indigo-500/30 rounded-3xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
+                        <i class="fa-solid fa-robot text-lg"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center space-x-2">
+                            <h3 class="text-base sm:text-lg font-bold text-white">Gemini AI 마스터 기타 코치</h3>
+                            <span id="ai-connection-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1 animate-ping"></span>AI 준비됨
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-400">실제 연주 주파수 데이터와 오차(cents)를 분석하여 1:1 맞춤 교정 처방을 내립니다.</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                    <button id="btn-speak-coach" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition flex items-center space-x-1.5" title="코치 답변 음성으로 듣기">
+                        <i class="fa-solid fa-volume-high"></i>
+                        <span>음성 듣기</span>
+                    </button>
+                    <button id="btn-ai-analyze" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        <span>내 연주 AI 정밀 진단</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- AI 코치 대화 로그 영역 -->
+            <div id="ai-chat-log" class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 text-sm text-slate-200 leading-relaxed mb-4 max-h-64 overflow-y-auto space-y-3">
+                <div class="flex items-start space-x-3">
+                    <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-bold mt-0.5 shrink-0">AI 코치</span>
+                    <div id="ai-coach-text">
+                        안녕하세요! <strong>Gemini AI 기타 코치</strong>입니다. 상단에서 등급을 고르고 연주해 보세요. 연주 중 막히는 부분이나 자세 교정이 필요하면 언제든 질문하거나 <strong>[내 연주 AI 정밀 진단]</strong>을 눌러주세요!
+                    </div>
+                </div>
+            </div>
+
+            <!-- 빠른 추천 질문 칩 -->
+            <div class="flex flex-wrap gap-2 mb-3">
+                <button type="button" class="quick-q-btn text-xs px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                    💡 줄에서 지지직(버징) 소리가 나요
+                </button>
+                <button type="button" class="quick-q-btn text-xs px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                    💡 코드 전환을 빠르게 하는 팁 알려주세요
+                </button>
+                <button type="button" class="quick-q-btn text-xs px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                    💡 피크 잡는 올바른 각도가 궁금해요
+                </button>
+            </div>
+
+            <!-- 코치에게 직접 질문하기 입력창 -->
+            <form id="ai-chat-form" class="flex flex-col sm:flex-row gap-2">
+                <input type="text" id="ai-question-input" placeholder="기타 주법, 코드 운지, 연습 루틴 등 무엇이든 물어보세요..." class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition flex items-center justify-center space-x-2">
+                    <span>질문 보내기</span>
+                    <i class="fa-solid fa-paper-plane text-xs"></i>
+                </button>
+            </form>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. 기타 음계 상수 및 4단계 커리큘럼 데이터
+         * ============================================================================
+         */
+        const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        const STANDARD_TUNER_NOTES = ["E2", "A2", "D3", "G3", "B3", "E4"];
+
+        // 1번줄(가장 얇은 E4) ~ 6번줄(가장 굵은 E2) 기준 주파수
+        const OPEN_STRING_FREQS = {
+            1: 329.63, // E4
+            2: 246.94, // B3
+            3: 196.00, // G3
+            4: 146.83, // D3
+            5: 110.00, // A2
+            6: 82.41   // E2
+        };
+
+        const CURRICULUM = {
+            novice: {
+                label: "Lv.1 입문자 과정",
+                badgeClass: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+                borderClass: "border-amber-500",
+                lessons: [
+                    {
+                        type: "single",
+                        typeLabel: "단음 집중 레슨",
+                        title: "6번줄(E2) 개방현 맑게 소리내기",
+                        desc: "가장 굵은 6번줄을 왼손으로 누르지 않은 상태(개방현)에서 피크나 엄지로 튕겨보세요.",
+                        targetNote: "E2",
+                        validNotes: ["E2"],
+                        guide: "6번줄 개방현 (0 프렛)",
+                        freqText: "기준 주파수: 82.4 Hz",
+                        demoNotes: ["E2"],
+                        positions: [{ string: 6, fret: 0 }]
+                    },
+                    {
+                        type: "single",
+                        typeLabel: "단음 집중 레슨",
+                        title: "5번줄(A2) & 4번줄(D3) 개방현 익히기",
+                        desc: "5번줄(A2)과 4번줄(D3)을 차례대로 튕겨보며 각 줄의 고유한 음높이를 귀로 익혀보세요.",
+                        targetNote: "A2 / D3",
+                        validNotes: ["A2", "D3"],
+                        guide: "5번줄(0F) -> 4번줄(0F) 교차 피킹",
+                        freqText: "기준 주파수: 110.0 Hz / 146.8 Hz",
+                        demoNotes: ["A2", "D3"],
+                        positions: [{ string: 5, fret: 0 }, { string: 4, fret: 0 }]
+                    },
+                    {
+                        type: "single",
+                        typeLabel: "첫 프렛 운지",
+                        title: "1번줄 1프렛(F4) & 3프렛(G4) 누르기",
+                        desc: "가장 얇은 1번줄의 1프렛(검지)과 3프렛(약지)을 프렛 쇠막대 바로 옆에 수직으로 눌러 소리 내보세요.",
+                        targetNote: "F4 / G4",
+                        validNotes: ["F4", "G4"],
+                        guide: "1번줄 1F(검지) -> 1번줄 3F(약지)",
+                        freqText: "기준 주파수: 349.2 Hz / 392.0 Hz",
+                        demoNotes: ["F4", "G4"],
+                        positions: [{ string: 1, fret: 1 }, { string: 1, fret: 3 }]
+                    }
+                ]
+            },
+            beginner: {
+                label: "Lv.2 초보자 과정",
+                badgeClass: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+                borderClass: "border-sky-500",
+                lessons: [
+                    {
+                        type: "chord",
+                        typeLabel: "필수 오픈 코드",
+                        title: "C 메이저 코드 (C Major)",
+                        desc: "5번줄 3프렛(약지), 4번줄 2프렛(중지), 2번줄 1프렛(검지)을 잡고 5번줄부터 1번줄까지 스트로크하세요.",
+                        targetNote: "C 코드",
+                        validNotes: ["C3", "E3", "G3", "C4", "E4"],
+                        guide: "5번줄 3F + 4번줄 2F + 2번줄 1F (6번줄 뮤트)",
+                        freqText: "구성음: C - E - G",
+                        demoNotes: ["C3", "E3", "G3", "C4", "E4"],
+                        positions: [
+                            { string: 5, fret: 3 },
+                            { string: 4, fret: 2 },
+                            { string: 3, fret: 0 },
+                            { string: 2, fret: 1 },
+                            { string: 1, fret: 0 }
+                        ]
+                    },
+                    {
+                        type: "chord",
+                        typeLabel: "필수 오픈 코드",
+                        title: "G 메이저 코드 (G Major)",
+                        desc: "6번줄 3프렛(중지), 5번줄 2프렛(검지), 1번줄 3프렛(약지)을 잡고 6줄 전체를 풍성하게 울려보세요.",
+                        targetNote: "G 코드",
+                        validNotes: ["G2", "B2", "D3", "G3", "B3", "G4"],
+                        guide: "6번줄 3F + 5번줄 2F + 1번줄 3F",
+                        freqText: "구성음: G - B - D",
+                        demoNotes: ["G2", "B2", "D3", "G3", "B3", "G4"],
+                        positions: [
+                            { string: 6, fret: 3 },
+                            { string: 5, fret: 2 },
+                            { string: 4, fret: 0 },
+                            { string: 3, fret: 0 },
+                            { string: 2, fret: 0 },
+                            { string: 1, fret: 3 }
+                        ]
+                    },
+                    {
+                        type: "chord",
+                        typeLabel: "필수 오픈 코드",
+                        title: "A 마이너 코드 (Am)",
+                        desc: "4번줄 2프렛(중지), 3번줄 2프렛(약지), 2번줄 1프렛(검지)을 잡고 5번줄부터 스트로크합니다.",
+                        targetNote: "Am 코드",
+                        validNotes: ["A2", "E3", "A3", "C4", "E4"],
+                        guide: "4번줄 2F + 3번줄 2F + 2번줄 1F",
+                        freqText: "구성음: A - C - E",
+                        demoNotes: ["A2", "E3", "A3", "C4", "E4"],
+                        positions: [
+                            { string: 5, fret: 0 },
+                            { string: 4, fret: 2 },
+                            { string: 3, fret: 2 },
+                            { string: 2, fret: 1 },
+                            { string: 1, fret: 0 }
+                        ]
+                    }
+                ]
+            },
+            intermediate: {
+                label: "Lv.3 중급자 과정",
+                badgeClass: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+                borderClass: "border-purple-500",
+                lessons: [
+                    {
+                        type: "chord",
+                        typeLabel: "바레 코드 정복",
+                        title: "F 메이저 바레 코드 (F Barre)",
+                        desc: "왼손 검지로 1프렛 6줄 전체를 일자로 누르고, 5번줄 3F(약지), 4번줄 3F(소지), 3번줄 2F(중지)를 잡습니다.",
+                        targetNote: "F 코드",
+                        validNotes: ["F2", "C3", "F3", "A3", "C4", "F4"],
+                        guide: "1프렛 전체 바레 + 5번줄 3F + 4번줄 3F + 3번줄 2F",
+                        freqText: "구성음: F - A - C",
+                        demoNotes: ["F2", "C3", "F3", "A3", "C4", "F4"],
+                        positions: [
+                            { string: 6, fret: 1 },
+                            { string: 5, fret: 3 },
+                            { string: 4, fret: 3 },
+                            { string: 3, fret: 2 },
+                            { string: 2, fret: 1 },
+                            { string: 1, fret: 1 }
+                        ]
+                    },
+                    {
+                        type: "single",
+                        typeLabel: "스케일 트레이닝",
+                        title: "A 마이너 펜타토닉 스케일 (5프렛 폼)",
+                        desc: "기타 솔로 연주의 핵심 스케일입니다. 6번줄 5프렛(A2)과 8프렛(C3)을 검지와 소지로 교차 피킹해 보세요.",
+                        targetNote: "Am 펜타토닉",
+                        validNotes: ["A2", "C3", "D3", "E3", "G3", "A3"],
+                        guide: "6번줄 5F(A2) -> 6번줄 8F(C3) -> 5번줄 5F(D3)",
+                        freqText: "주요 음정: A2 - C3 - D3 - E3 - G3",
+                        demoNotes: ["A2", "C3", "D3", "E3", "G3", "A3"],
+                        positions: [
+                            { string: 6, fret: 5 },
+                            { string: 6, fret: 8 },
+                            { string: 5, fret: 5 },
+                            { string: 5, fret: 7 }
+                        ]
+                    }
+                ]
+            },
+            advanced: {
+                label: "Lv.4 고급자 과정",
+                badgeClass: "bg-rose-500/10 text-rose-400 border-rose-500/20",
+                borderClass: "border-rose-500",
+                lessons: [
+                    {
+                        type: "single",
+                        typeLabel: "익스프레션 테크닉",
+                        title: "온음 초킹(Full Step Bending) 피치 컨트롤",
+                        desc: "2번줄 8프렛(G4)을 약지로 누른 뒤 중지·검지로 보조하며 줄을 위로 밀어 올려 정확히 한 온음 위인 A4 음정을 맞추세요.",
+                        targetNote: "G4 -> A4",
+                        validNotes: ["A4"],
+                        guide: "2번줄 8프렛(G4)에서 A4(440Hz)까지 정확한 벤딩",
+                        freqText: "목표 도달 주파수: 440.0 Hz (A4)",
+                        demoNotes: ["G4", "A4"],
+                        positions: [{ string: 2, fret: 8 }, { string: 2, fret: 10 }]
+                    },
+                    {
+                        type: "chord",
+                        typeLabel: "재즈 보이싱",
+                        title: "Cmaj7 재즈 텐션 코드",
+                        desc: "5번줄 3프렛(검지), 4번줄 5프렛(약지), 3번줄 4프렛(중지), 2번줄 5프렛(소지)을 눌러 세련된 7th 사운드를 만듭니다.",
+                        targetNote: "Cmaj7",
+                        validNotes: ["C3", "G3", "B3", "E4"],
+                        guide: "5번줄 3F + 4번줄 5F + 3번줄 4F + 2번줄 5F",
+                        freqText: "구성음: C - G - B - E",
+                        demoNotes: ["C3", "G3", "B3", "E4"],
+                        positions: [
+                            { string: 5, fret: 3 },
+                            { string: 4, fret: 5 },
+                            { string: 3, fret: 4 },
+                            { string: 2, fret: 5 }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 2. 애플리케이션 전역 상태 (자원 관리 및 쓰로틀링 상태 포함)
+         * ============================================================================
+         */
+        let state = {
+            currentLevel: "novice",
+            currentLessonIndex: 0,
+            isMicActive: false,
+            isTunerMode: false,
+            isMetronomeOn: false,
+            bpm: 90,
+            practiceProgress: 0,
+            recentDetectedNotes: [],
+            recentCentsList: [],
+            accuracyHistory: [],
+            aiChatHistory: [],
+            lastCoachReply: "안녕하세요! Gemini AI 기타 코치입니다. 상단에서 등급을 고르고 연주해 보세요.",
+            userApiKey: localStorage.getItem("gemini_guitar_api_key") || "",
+            synth: null,
+            clickSynth: null,
+            audioCtx: null,
+            analyser: null,
+            micSource: null,
+            micStream: null,
+            animationFrameId: null,
+            metronomeInterval: null,
+            holdStartTime: 0,
+            lastProgressAwardTime: 0,
+            lastUiUpdateTime: 0,
+            lastRenderedNote: "",
+            lastRenderedStatus: "",
+            lastFeedbackMsg: ""
+        };
+
+        /**
+         * ============================================================================
+         * 3. 기타 & 메트로놈 사운드 엔진 (Web Audio API 물리 모델링 + Tone.js 이중 보장)
+         * ============================================================================
+         */
+        let fallbackAudioCtx = null;
+
+        function getFallbackAudioContext() {
+            if (!fallbackAudioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                fallbackAudioCtx = new AudioCtx();
+            }
+            if (fallbackAudioCtx.state === "suspended") {
+                fallbackAudioCtx.resume();
+            }
+            return fallbackAudioCtx;
+        }
+
+        function noteNameToFreq(noteStr) {
+            if (typeof noteStr === "number") return noteStr;
+            const match = String(noteStr).match(/^([A-G]#?)(-?\d+)$/);
+            if (!match) return 220;
+            const noteIdx = NOTE_NAMES.indexOf(match[1]);
+            const octave = parseInt(match[2], 10);
+            const midi = (octave + 1) * 12 + noteIdx;
+            return 440 * Math.pow(2, (midi - 69) / 12);
+        }
+
+        function playWebAudioGuitarPluck(freq, delaySec = 0) {
+            try {
+                const ctx = getFallbackAudioContext();
+                const startTime = ctx.currentTime + delaySec;
+                const duration = 1.6;
+
+                const osc1 = ctx.createOscillator();
+                const osc2 = ctx.createOscillator();
+                const filter = ctx.createBiquadFilter();
+                const gainNode = ctx.createGain();
+
+                osc1.type = "triangle";
+                osc2.type = "sawtooth";
+                osc1.frequency.setValueAtTime(freq, startTime);
+                osc2.frequency.setValueAtTime(freq, startTime);
+
+                filter.type = "lowpass";
+                filter.frequency.setValueAtTime(Math.min(freq * 8, 4500), startTime);
+                filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 250), startTime + duration);
+
+                gainNode.gain.setValueAtTime(0.0001, startTime);
+                gainNode.gain.linearRampToValueAtTime(0.32, startTime + 0.012);
+                gainNode.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
+
+                const subGain = ctx.createGain();
+                subGain.gain.setValueAtTime(0.25, startTime);
+
+                osc1.connect(filter);
+                osc2.connect(subGain);
+                subGain.connect(filter);
+                filter.connect(gainNode);
+                gainNode.connect(ctx.destination);
+
+                osc1.start(startTime);
+                osc2.start(startTime);
+                osc1.stop(startTime + duration + 0.05);
+                osc2.stop(startTime + duration + 0.05);
+            } catch (e) {
+                console.warn("Web Audio 재생 오류:", e);
+            }
+        }
+
+        async function playGuitarSound(notesOrFreqs, isStrum = false) {
+            const list = Array.isArray(notesOrFreqs) ? notesOrFreqs : [notesOrFreqs];
+
+            list.forEach((item, idx) => {
+                const freq = noteNameToFreq(item);
+                const delay = isStrum ? idx * 0.075 : idx * 0.32;
+                playWebAudioGuitarPluck(freq, delay);
+            });
+
+            if (typeof Tone !== "undefined") {
+                try {
+                    if (Tone.context.state !== "running") {
+                        await Tone.start();
+                    }
+                } catch (e) {}
+            }
+        }
+
+        function playMetronomeClickSound(isAccent) {
+            try {
+                const ctx = getFallbackAudioContext();
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(isAccent ? 1050 : 750, now);
+                osc.frequency.exponentialRampToValueAtTime(120, now + 0.045);
+
+                gain.gain.setValueAtTime(isAccent ? 0.35 : 0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.055);
+            } catch (e) {}
+        }
+
+        /**
+         * ============================================================================
+         * 4. 고정밀 YIN 피치 감지 엔진 & 완전한 오디오 자원 해제
+         * ============================================================================
+         */
+        function resizeVisualizerCanvas() {
+            const canvas = document.getElementById("audio-visualizer");
+            if (canvas) {
+                canvas.width = canvas.offsetWidth;
+                canvas.height = canvas.offsetHeight;
+            }
+        }
+
+        function cleanupMicrophoneResources() {
+            if (state.animationFrameId) {
+                cancelAnimationFrame(state.animationFrameId);
+                state.animationFrameId = null;
+            }
+            if (state.micSource) {
+                try { state.micSource.disconnect(); } catch (e) {}
+                state.micSource = null;
+            }
+            if (state.analyser) {
+                try { state.analyser.disconnect(); } catch (e) {}
+                state.analyser = null;
+            }
+            if (state.micStream) {
+                state.micStream.getTracks().forEach(track => track.stop());
+                state.micStream = null;
+            }
+            if (state.audioCtx) {
+                if (state.audioCtx.state !== "closed") {
+                    state.audioCtx.close().catch(() => {});
+                }
+                state.audioCtx = null;
+            }
+            state.isMicActive = false;
+            state.holdStartTime = 0;
+
+            const canvas = document.getElementById("audio-visualizer");
+            if (canvas) {
+                const ctx = canvas.getContext("2d");
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        async function toggleMicrophone() {
+            const btn = document.getElementById("btn-mic-toggle");
+            const btnText = document.getElementById("mic-btn-text");
+            const statusPill = document.getElementById("mic-status-pill");
+            const placeholder = document.getElementById("visualizer-placeholder");
+
+            if (state.isMicActive) {
+                cleanupMicrophoneResources();
+                btn.classList.replace("bg-rose-600", "bg-emerald-600");
+                btn.classList.replace("hover:bg-rose-500", "hover:bg-emerald-500");
+                btnText.textContent = "마이크 켜기";
+                statusPill.textContent = "대기 중";
+                statusPill.className = "text-[11px] px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300";
+                placeholder.style.display = "flex";
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    }
+                });
+                state.micStream = stream;
+                state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (state.audioCtx.state === "suspended") {
+                    await state.audioCtx.resume();
+                }
+
+                state.micSource = state.audioCtx.createMediaStreamSource(stream);
+                state.analyser = state.audioCtx.createAnalyser();
+                state.analyser.fftSize = 2048;
+                state.micSource.connect(state.analyser);
+
+                state.isMicActive = true;
+                resizeVisualizerCanvas();
+
+                btn.classList.replace("bg-emerald-600", "bg-rose-600");
+                btn.classList.replace("hover:bg-emerald-500", "hover:bg-rose-500");
+                btnText.textContent = "마이크 끄기";
+                statusPill.textContent = "실시간 분석 중";
+                statusPill.className = "text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+                placeholder.style.display = "none";
+
+                updateAudioLoop();
+            } catch (err) {
+                cleanupMicrophoneResources();
+                let reasonMsg = "마이크 권한이 차단되어 있습니다. 브라우저 주소창 왼쪽 아이콘에서 마이크를 허용해 주세요!";
+                if (err.name === "NotAllowedError" || err.name === "SecurityError") {
+                    if (window.self !== window.top) {
+                        reasonMsg = "현재 미리보기(Preview) 창은 보안 정책상 마이크가 차단됩니다. 파일을 다운로드해 로컬 서버(localhost)나 HTTPS 웹에서 열면 마이크가 작동합니다! (지금은 아래 가상 지판을 클릭해 소리와 판정을 테스트해 보세요)";
+                    } else if (window.location.protocol === "file:") {
+                        reasonMsg = "로컬 파일(file://) 직접 실행 시 브라우저가 마이크를 차단할 수 있습니다. 로컬 서버(Live Server)로 열거나 아래 가상 지판을 클릭해 보세요!";
+                    }
+                } else if (err.name === "NotFoundError") {
+                    reasonMsg = "연결된 마이크 장치를 찾을 수 없습니다. 마이크 연결을 확인하거나 아래 가상 지판을 클릭해 보세요!";
+                }
+                showInstantFeedback(reasonMsg, "warning");
+            }
+        }
+
+        // YIN 알고리즘(CMNDF) + 포물선 보간 기반 고정밀 피치 추출기
+        function detectPitchYIN(buf, sampleRate) {
+            const SIZE = buf.length;
+            let rms = 0;
+            for (let i = 0; i < SIZE; i++) {
+                rms += buf[i] * buf[i];
+            }
+            rms = Math.sqrt(rms / SIZE);
+            if (rms < 0.015) return -1;
+
+            const halfSize = Math.floor(SIZE / 2);
+            const minTau = Math.floor(sampleRate / 1000);
+            const maxTau = Math.min(Math.floor(sampleRate / 70), halfSize);
+
+            const yinBuffer = new Float32Array(maxTau + 1);
+
+            for (let tau = minTau; tau <= maxTau; tau++) {
+                let sum = 0;
+                for (let i = 0; i < halfSize; i++) {
+                    const delta = buf[i] - buf[i + tau];
+                    sum += delta * delta;
+                }
+                yinBuffer[tau] = sum;
+            }
+
+            let runningSum = 0;
+            for (let tau = 1; tau <= maxTau; tau++) {
+                runningSum += yinBuffer[tau];
+                if (tau >= minTau) {
+                    yinBuffer[tau] = runningSum > 0 ? (yinBuffer[tau] * tau) / runningSum : 1;
+                }
+            }
+
+            const threshold = 0.15;
+            let tauEstimate = -1;
+            for (let tau = minTau; tau < maxTau; tau++) {
+                if (yinBuffer[tau] < threshold) {
+                    while (tau + 1 < maxTau && yinBuffer[tau + 1] < yinBuffer[tau]) {
+                        tau++;
+                    }
+                    tauEstimate = tau;
+                    break;
+                }
+            }
+
+            if (tauEstimate === -1) {
+                let minVal = 0.35;
+                for (let tau = minTau; tau < maxTau; tau++) {
+                    if (yinBuffer[tau] < minVal) {
+                        minVal = yinBuffer[tau];
+                        tauEstimate = tau;
+                    }
+                }
+            }
+
+            if (tauEstimate <= minTau || tauEstimate >= maxTau) return -1;
+
+            const s0 = yinBuffer[tauEstimate - 1];
+            const s1 = yinBuffer[tauEstimate];
+            const s2 = yinBuffer[tauEstimate + 1];
+            const denom = 2 * (2 * s1 - s2 - s0);
+            const shift = denom !== 0 ? (s2 - s0) / denom : 0;
+            const betterTau = tauEstimate + (isFinite(shift) ? shift : 0);
+
+            return sampleRate / betterTau;
+        }
+
+        function freqToNoteInfo(freq) {
+            const noteNum = 12 * (Math.log(freq / 440) / Math.log(2));
+            const roundedNote = Math.round(noteNum) + 69;
+            const noteName = NOTE_NAMES[roundedNote % 12];
+            const octave = Math.floor(roundedNote / 12) - 1;
+            const cents = Math.floor((noteNum - Math.round(noteNum)) * 100);
+            return {
+                fullName: `${noteName}${octave}`,
+                noteOnly: noteName,
+                cents: cents
+            };
+        }
+
+        const audioTimeBuffer = new Float32Array(2048);
+
+        function updateAudioLoop() {
+            if (!state.isMicActive || !state.analyser) return;
+
+            const canvas = document.getElementById("audio-visualizer");
+            const ctx = canvas.getContext("2d");
+
+            state.analyser.getFloatTimeDomainData(audioTimeBuffer);
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#38bdf8";
+            ctx.beginPath();
+
+            const sliceWidth = canvas.width / audioTimeBuffer.length;
+            let x = 0;
+            for (let i = 0; i < audioTimeBuffer.length; i += 2) {
+                const v = audioTimeBuffer[i] * 1.6;
+                const y = (v * canvas.height / 2) + (canvas.height / 2);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+                x += sliceWidth * 2;
+            }
+            ctx.stroke();
+
+            const freq = detectPitchYIN(audioTimeBuffer, state.audioCtx.sampleRate);
+            if (freq > 70 && freq < 1000) {
+                evaluateDetectedPitch(freq, false);
+            } else {
+                state.holdStartTime = 0;
+            }
+
+            state.animationFrameId = requestAnimationFrame(updateAudioLoop);
+        }
+
+        // 감지된 음정 평가 (튜너 모드 자동 분기 + 숙련도 홀드 판정 + UI 쓰로틀링)
+        function evaluateDetectedPitch(freq, isManualClick = false) {
+            const now = performance.now();
+            const noteInfo = freqToNoteInfo(freq);
+            const currentLesson = getCurrentLesson();
+
+            // 튜너 모드가 켜져 있으면 6개 개방현 기준 판정, 아니면 현재 레슨 기준 판정
+            const targetNotesList = state.isTunerMode ? STANDARD_TUNER_NOTES : currentLesson.validNotes;
+            const isMatch = targetNotesList.includes(noteInfo.fullName);
+            const isPerfect = isMatch && Math.abs(noteInfo.cents) <= (state.isTunerMode ? 12 : 25);
+
+            // 숙련도 상승 제어 (튜너 모드가 아닐 때만 상승)
+            if (isPerfect && !state.isTunerMode) {
+                if (isManualClick) {
+                    if (now - state.lastProgressAwardTime > 500) {
+                        increaseProgress(12);
+                        state.lastProgressAwardTime = now;
+                    }
+                } else {
+                    if (state.holdStartTime === 0) {
+                        state.holdStartTime = now;
+                    } else if (now - state.holdStartTime >= 400 && now - state.lastProgressAwardTime >= 800) {
+                        increaseProgress(12);
+                        state.lastProgressAwardTime = now;
+                        state.holdStartTime = now;
+                    }
+                }
+            } else {
+                state.holdStartTime = 0;
+            }
+
+            // 화면(DOM) 갱신 쓰로틀링 (100ms)
+            if (!isManualClick && now - state.lastUiUpdateTime < 100) {
+                return;
+            }
+            state.lastUiUpdateTime = now;
+
+            if (state.recentDetectedNotes[state.recentDetectedNotes.length - 1] !== noteInfo.fullName) {
+                state.recentDetectedNotes.push(noteInfo.fullName);
+                if (state.recentDetectedNotes.length > 15) state.recentDetectedNotes.shift();
+            }
+            state.recentCentsList.push(noteInfo.cents);
+            if (state.recentCentsList.length > 15) state.recentCentsList.shift();
+
+            if (state.lastRenderedNote !== noteInfo.fullName) {
+                document.getElementById("detected-note").textContent = noteInfo.fullName;
+                state.lastRenderedNote = noteInfo.fullName;
+            }
+            document.getElementById("detected-freq").textContent = `${freq.toFixed(1)} Hz`;
+            document.getElementById("cents-offset").textContent = `${noteInfo.cents > 0 ? '+' : ''}${noteInfo.cents} cents`;
+
+            const clampedCents = Math.max(-50, Math.min(50, noteInfo.cents));
+            const percent = 50 + clampedCents;
+            const indicator = document.getElementById("cents-indicator");
+            indicator.style.left = `${percent}%`;
+            indicator.className = `w-3.5 h-3.5 rounded-full absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-75 ${Math.abs(noteInfo.cents) <= 15 ? 'bg-emerald-400 shadow-lg shadow-emerald-400/50' : 'bg-amber-400'}`;
+
+            const accEl = document.getElementById("accuracy-status");
+
+            if (state.isTunerMode) {
+                updateTunerGaugeUI(freq, noteInfo, isMatch);
+                if (isMatch) {
+                    if (Math.abs(noteInfo.cents) <= 12) {
+                        updateAccuracyText(accEl, "튜닝 완료! (In Tune)", "text-base font-bold text-emerald-400 mt-1.5");
+                        showInstantFeedback(`[튜너] ${noteInfo.fullName} 줄의 음정이 완벽하게 조율되었습니다!`, "success");
+                    } else if (noteInfo.cents > 12) {
+                        updateAccuracyText(accEl, "음 높음 (줄 풀기)", "text-base font-bold text-amber-400 mt-1.5");
+                        showInstantFeedback(`[튜너] ${noteInfo.fullName} 음이 높습니다(+${noteInfo.cents}c). 헤드머신 줄감개를 살짝 풀어주세요.`, "warning");
+                    } else {
+                        updateAccuracyText(accEl, "음 낮음 (줄 조이기)", "text-base font-bold text-amber-400 mt-1.5");
+                        showInstantFeedback(`[튜너] ${noteInfo.fullName} 음이 낮습니다(${noteInfo.cents}c). 헤드머신 줄감개를 조여 음을 높이세요.`, "warning");
+                    }
+                } else {
+                    updateAccuracyText(accEl, `${noteInfo.fullName} 감지됨`, "text-base font-bold text-sky-400 mt-1.5");
+                    showInstantFeedback(`[튜너] 현재 ${noteInfo.fullName} 음이 감지됩니다. 6개 개방현(E2, A2, D3, G3, B3, E4) 중 하나를 튕겨주세요.`, "info");
+                }
+                return;
+            }
+
+            if (isMatch) {
+                if (Math.abs(noteInfo.cents) <= 25) {
+                    updateAccuracyText(accEl, "완벽해요! (Perfect)", "text-base font-bold text-emerald-400 mt-1.5");
+                    recordAccuracy("perfect");
+                    const matchLabel = currentLesson.type === "chord"
+                        ? `${currentLesson.targetNote}의 구성음(${noteInfo.fullName})이 아주 맑게 울립니다!`
+                        : `정확합니다! 목표 음정 ${noteInfo.fullName}이 흔들림 없이 깔끔합니다.`;
+                    showInstantFeedback(matchLabel, "success");
+                } else if (noteInfo.cents > 25) {
+                    updateAccuracyText(accEl, "음정 높음 (Sharp)", "text-base font-bold text-amber-400 mt-1.5");
+                    recordAccuracy("sharp");
+                    showInstantFeedback(`${noteInfo.fullName} 음정이 높습니다(+${noteInfo.cents}c). 손가락에 과한 힘을 빼고 수직으로 눌러보세요.`, "warning");
+                } else {
+                    updateAccuracyText(accEl, "음정 낮음 (Flat)", "text-base font-bold text-amber-400 mt-1.5");
+                    recordAccuracy("flat");
+                    showInstantFeedback(`${noteInfo.fullName} 음정이 낮습니다(${noteInfo.cents}c). 프렛 쇠막대 바로 옆을 단단히 눌러보세요!`, "warning");
+                }
+            } else {
+                updateAccuracyText(accEl, "다른 음 감지됨", "text-base font-bold text-rose-400 mt-1.5");
+                recordAccuracy("wrong");
+                showInstantFeedback(`현재 ${noteInfo.fullName} 음이 감지됩니다. 목표(${currentLesson.validNotes.join(", ")}) 위치를 확인해 보세요.`, "error");
+            }
+        }
+
+        function updateAccuracyText(el, text, className) {
+            if (state.lastRenderedStatus !== text) {
+                el.textContent = text;
+                el.className = className;
+                state.lastRenderedStatus = text;
+            }
+        }
+
+        function recordAccuracy(status) {
+            if (state.accuracyHistory[state.accuracyHistory.length - 1] !== status) {
+                state.accuracyHistory.push(status);
+                if (state.accuracyHistory.length > 20) state.accuracyHistory.shift();
+            }
+        }
+
+        function increaseProgress(amount) {
+            if (state.practiceProgress >= 100) return;
+            state.practiceProgress = Math.min(100, state.practiceProgress + amount);
+            document.getElementById("practice-progress-bar").style.width = `${state.practiceProgress}%`;
+            document.getElementById("practice-progress-text").textContent = `${state.practiceProgress}%`;
+
+            if (state.practiceProgress === 100) {
+                document.getElementById("practice-progress-text").textContent = "100% 완료!";
+                showInstantFeedback(`축하합니다! [${getCurrentLesson().title}] 레슨을 마스터했습니다. 우측의 [다음 레슨]을 눌러보세요!`, "success");
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 5. 인터랙티브 가상 프렛보드 및 표준 튜너 렌더링
+         * ============================================================================
+         */
+        function renderFretboard() {
+            const container = document.getElementById("fretboard-container");
+            const currentLesson = getCurrentLesson();
+            const numFrets = 12;
+
+            let html = `<div class="relative">`;
+            html += `<div class="flex items-center justify-between mb-2 px-2 text-[11px] font-bold text-amber-200/70">`;
+            for (let f = 0; f <= numFrets; f++) {
+                const isDot = [3, 5, 7, 9, 12].includes(f);
+                html += `<div class="w-12 text-center ${isDot ? 'text-amber-400' : ''}">${f === 0 ? '개방(0)' : f + 'F'}</div>`;
+            }
+            html += `</div>`;
+
+            for (let s = 1; s <= 6; s++) {
+                const stringThickness = s <= 2 ? "h-[1.5px]" : s <= 4 ? "h-[2.5px]" : "h-[3.5px]";
+                html += `<div class="relative flex items-center justify-between h-9 px-2">`;
+                html += `<div id="string-line-${s}" class="guitar-string ${stringThickness} w-full absolute left-0 right-0 z-0 pointer-events-none"></div>`;
+
+                for (let f = 0; f <= numFrets; f++) {
+                    const isTarget = currentLesson.positions.some(p => p.string === s && p.fret === f);
+                    const freq = OPEN_STRING_FREQS[s] * Math.pow(2, f / 12);
+                    const noteName = freqToNoteInfo(freq).fullName;
+
+                    html += `
+                        <button type="button" data-string="${s}" data-fret="${f}" data-freq="${freq}"
+                            class="fret-note-btn relative z-10 w-12 h-8 flex items-center justify-center group focus:outline-none">
+                            ${f > 0 ? '<div class="fret-wire w-[2px] h-9 absolute right-0 top-0"></div>' : '<div class="w-[4px] h-9 bg-amber-100 absolute right-0 top-0"></div>'}
+                            <span class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-transform group-hover:scale-110 pointer-events-none
+                                ${isTarget ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/50 ring-2 ring-white' : 'bg-slate-900/0 text-transparent group-hover:bg-slate-800/90 group-hover:text-slate-200'}">
+                                ${noteName}
+                            </span>
+                        </button>
+                    `;
+                }
+                html += `</div>`;
+            }
+
+            html += `</div>`;
+            container.innerHTML = html;
+
+            // 지판 버튼 이벤트 바인딩 (인라인 onclick 대신 안정적인 이벤트 리스너 사용)
+            container.querySelectorAll(".fret-note-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const s = parseInt(btn.dataset.string, 10);
+                    const f = parseInt(btn.dataset.fret, 10);
+                    const freq = parseFloat(btn.dataset.freq);
+                    handleFretClick(s, f, freq);
+                });
+            });
+        }
+
+        function handleFretClick(stringNum, fretNum, freq) {
+            playGuitarSound(freq);
+            const strEl = document.getElementById(`string-line-${stringNum}`);
+            if (strEl) {
+                strEl.classList.add("plucked");
+                setTimeout(() => strEl.classList.remove("plucked"), 150);
+            }
+            evaluateDetectedPitch(freq, true);
+        }
+
+        function renderTunerButtons() {
+            const container = document.getElementById("tuner-string-buttons");
+            const strings = [
+                { num: 6, note: "E2", label: "6번줄 (E2)" },
+                { num: 5, note: "A2", label: "5번줄 (A2)" },
+                { num: 4, note: "D3", label: "4번줄 (D3)" },
+                { num: 3, note: "G3", label: "3번줄 (G3)" },
+                { num: 2, note: "B3", label: "2번줄 (B3)" },
+                { num: 1, note: "E4", label: "1번줄 (E4)" }
+            ];
+            container.innerHTML = strings.map(s => `
+                <button type="button" data-note="${s.note}" data-string="${s.num}" class="tuner-note-btn px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-sky-600 text-white text-xs font-bold border border-slate-700 transition">
+                    <i class="fa-solid fa-volume-low mr-1 text-sky-400 pointer-events-none"></i>${s.label}
+                </button>
+            `).join("");
+
+            container.querySelectorAll(".tuner-note-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const note = btn.dataset.note;
+                    playGuitarSound(note);
+                    // 가상 테스트를 위해 튜너 게이지에도 기준음 반영
+                    const freq = noteNameToFreq(note);
+                    evaluateDetectedPitch(freq, true);
+                });
+            });
+        }
+
+        function updateTunerGaugeUI(freq, noteInfo, isStandardString) {
+            const noteEl = document.getElementById("tuner-current-note");
+            const stringEl = document.getElementById("tuner-current-string");
+            const freqEl = document.getElementById("tuner-current-freq");
+            const centsEl = document.getElementById("tuner-current-cents");
+            const statusEl = document.getElementById("tuner-status-label");
+            const circleEl = document.getElementById("tuner-note-circle");
+            const needleEl = document.getElementById("tuner-needle");
+            const pillEl = document.getElementById("tuner-action-pill");
+            if (!noteEl || !needleEl) return;
+
+            const stringMap = { E2: "6번줄", A2: "5번줄", D3: "4번줄", G3: "3번줄", B3: "2번줄", E4: "1번줄" };
+            noteEl.textContent = noteInfo.fullName;
+            stringEl.textContent = stringMap[noteInfo.fullName] || "비표준 음";
+            freqEl.textContent = `${freq.toFixed(1)} Hz`;
+            centsEl.textContent = `${noteInfo.cents > 0 ? '+' : ''}${noteInfo.cents}c`;
+
+            const clamped = Math.max(-50, Math.min(50, noteInfo.cents));
+            needleEl.style.left = `${50 + clamped}%`;
+
+            // 6~1번줄 버튼 중 현재 감지된 줄 자동 강조
+            document.querySelectorAll(".tuner-note-btn").forEach(btn => {
+                if (btn.dataset.note === noteInfo.fullName) {
+                    btn.className = "tuner-note-btn px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-200 text-xs font-bold border border-sky-400 transition";
+                } else {
+                    btn.className = "tuner-note-btn px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-sky-600 text-white text-xs font-bold border border-slate-700 transition";
+                }
+            });
+
+            if (isStandardString && Math.abs(noteInfo.cents) <= 12) {
+                circleEl.className = "w-16 h-16 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400 flex flex-col items-center justify-center transition-colors";
+                needleEl.className = "w-2.5 h-full rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/60 absolute top-0 -translate-x-1/2 transition-all duration-100";
+                statusEl.textContent = "정확하게 맞았습니다!";
+                statusEl.className = "text-sm font-bold text-emerald-400";
+                pillEl.textContent = "✓ 튜닝 완료";
+                pillEl.className = "px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-xs font-bold text-emerald-300 shrink-0 text-center min-w-[110px]";
+            } else if (noteInfo.cents > 12) {
+                circleEl.className = "w-16 h-16 rounded-2xl bg-amber-500/15 border-2 border-amber-400 flex flex-col items-center justify-center transition-colors";
+                needleEl.className = "w-2.5 h-full rounded-full bg-amber-400 shadow-lg shadow-amber-400/50 absolute top-0 -translate-x-1/2 transition-all duration-100";
+                statusEl.textContent = "음이 높습니다";
+                statusEl.className = "text-sm font-bold text-amber-400";
+                pillEl.textContent = "↓ 줄을 푸세요";
+                pillEl.className = "px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-xs font-bold text-amber-300 shrink-0 text-center min-w-[110px]";
+            } else {
+                circleEl.className = "w-16 h-16 rounded-2xl bg-amber-500/15 border-2 border-amber-400 flex flex-col items-center justify-center transition-colors";
+                needleEl.className = "w-2.5 h-full rounded-full bg-amber-400 shadow-lg shadow-amber-400/50 absolute top-0 -translate-x-1/2 transition-all duration-100";
+                statusEl.textContent = "음이 낮습니다";
+                statusEl.className = "text-sm font-bold text-amber-400";
+                pillEl.textContent = "↑ 줄을 조이세요";
+                pillEl.className = "px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-xs font-bold text-amber-300 shrink-0 text-center min-w-[110px]";
+            }
+        }
+
+        // API 키가 없는 환경(만 18세 미만 사용자 및 로컬 HTML 단독 실행)을 위한 지능형 내장 코치 분석기
+        function generateLocalSmartCoachReply(userPrompt, lesson, levelName) {
+            const q = userPrompt.toLowerCase();
+            const avgCents = state.recentCentsList.length > 0
+                ? Math.round(state.recentCentsList.reduce((a, b) => a + b, 0) / state.recentCentsList.length)
+                : 0;
+            const wrongCount = state.accuracyHistory.filter(s => s === "wrong").length;
+            const sharpCount = state.accuracyHistory.filter(s => s === "sharp").length;
+            const flatCount = state.accuracyHistory.filter(s => s === "flat").length;
+
+            // 1. 실시간 연주 데이터 정밀 진단 요청인 경우
+            if (userPrompt.includes("실시간 연주 데이터 분석 요청")) {
+                if (state.recentDetectedNotes.length === 0) {
+                    return `[${levelName} - ${lesson.title}] 아직 마이크나 지판으로 입력된 연주 소리가 없습니다. 상단의 [마이크 켜기]를 누르고 '${lesson.targetNote}'를 연주해 주시면 음정 오차(cents)와 손가락 힘 조절 상태를 정밀 진단해 드릴게요!`;
+                }
+
+                let diagnosis = `[${lesson.title}] 연주 데이터를 분석해 보았습니다. `;
+                if (wrongCount > state.accuracyHistory.length * 0.4) {
+                    diagnosis += `목표 구성음(${lesson.validNotes.join(", ")}) 외의 다른 줄이 함께 울리고 있습니다. 왼손 손가락 끝을 지판에 수직으로 세워서 옆 줄을 건드리지 않도록 주의해 보세요.`;
+                } else if (sharpCount > flatCount && avgCents > 15) {
+                    diagnosis += `전체적으로 음정이 평균 +${avgCents} cents 정도 높게 잡히고 있습니다. 줄을 너무 세게 누르면 음이 높아지니 프렛 쇠막대 바로 옆을 필요한 만큼의 힘으로만 가볍게 눌러보세요.`;
+                } else if (flatCount > sharpCount && avgCents < -15) {
+                    diagnosis += `전체적으로 음정이 평균 ${avgCents} cents 정도 낮게 잡히고 있습니다. 손가락이 프렛 칸의 왼쪽(헤드 쪽)으로 치우쳤을 가능성이 크니, 오른쪽 쇠막대 바로 옆으로 손가락을 바짝 붙여보세요.`;
+                } else {
+                    diagnosis += `평균 피치 오차 ${avgCents > 0 ? '+' : ''}${avgCents} cents로 매우 안정적인 음정을 유지하고 있습니다! 현재 숙련도(${state.practiceProgress}%)가 훌륭하니 메트로놈을 70~80 BPM으로 켜고 일정한 박자로 반복해 보세요.`;
+                }
+                return diagnosis;
+            }
+
+            // 2. 키워드 기반 맞춤형 기타 주법 코칭
+            if (q.includes("버징") || q.includes("지지직") || q.includes("소리")) {
+                return `지지직거리는 버징 소리는 주로 손가락이 프렛 쇠막대에서 너무 멀리 떨어져 있거나 누르는 힘이 부족할 때 발생합니다. 프렛 칸의 오른쪽 쇠막대 바로 직전에 손가락 끝을 대고 수직으로 눌러보세요. 왼손 엄지를 넥 뒤쪽 중앙에 받치면 훨씬 적은 힘으로도 맑은 소리가 납니다!`;
+            }
+            if (q.includes("코드") || q.includes("전환") || q.includes("바꾸")) {
+                return `코드 전환 속도를 높이려면 모든 손가락을 한 번에 떼지 말고, 다음 코드와 겹치는 손가락(앵커 핑거)을 축으로 남겨둔 채 나머지 손가락만 이동하세요. 또한 메트로놈을 60 BPM으로 느리게 맞추고 4박자마다 미리 다음 코드 모양을 공중에서 만들며 내려놓는 연습이 가장 효과적입니다.`;
+            }
+            if (q.includes("피크") || q.includes("피킹") || q.includes("스트로크")) {
+                return `피크는 엄지와 검지 측면 사이에 가볍게 쥐고, 피크 끝부분이 3~4mm 정도만 나오게 잡으세요. 줄과 피크가 평행하면 걸리는 느낌이 나므로 약 15~20도 정도 비스듬히 기울여서 손목의 스냅을 이용해 부드럽게 스치듯 튕겨주는 것이 좋습니다.`;
+            }
+            if (q.includes("바레") || q.includes("f코드") || q.includes("손이 아파")) {
+                return `바레 코드(F 코드 등)를 잡을 때 검지 바닥의 말랑한 살 부분으로 누르면 소리가 먹먹해집니다. 검지를 바깥쪽(엄지 방향)으로 살짝 비틀어 단단한 옆날 부분으로 프렛 쇠막대 바로 옆을 눌러보세요. 팔 전체를 몸쪽으로 살짝 당기는 힘을 보태면 손가락 피로가 크게 줄어듭니다.`;
+            }
+            if (q.includes("초킹") || q.includes("벤딩") || q.includes("솔로")) {
+                return `초킹(벤딩)은 손가락 힘만으로 밀어 올리는 것이 아니라, 손목과 전완근의 회전력을 이용해 줄을 들어 올리는 테크닉입니다. 약지로 벤딩할 때 중지와 검지를 함께 줄 위에 올려 3개 손가락이 동시에 밀어주면 목표 음정까지 흔들림 없이 정확하게 도달할 수 있습니다.`;
+            }
+            if (q.includes("메트로놈") || q.includes("박자") || q.includes("리듬")) {
+                return `박자감을 키우려면 처음부터 빠른 속도로 치지 말고 상단 메트로놈을 60~70 BPM으로 설정한 뒤, 발로 박자를 밟으며 '원-앤-투-앤-쓰리-앤-포-앤'을 입으로 세면서 연주해 보세요. 8분음표 다운-업 피킹이 흔들리지 않을 때 5 BPM씩 올리는 것이 정석입니다.`;
+            }
+
+            // 3. 일반 질문에 대한 현재 레슨 맞춤형 답변
+            return `현재 연습 중인 [${lesson.title}]에서는 '${lesson.guide}' 자세가 핵심입니다. 먼저 상단의 [시범 소리 듣기]로 정확한 음정을 귀에 익힌 뒤, 한 음씩 또박또박 맑은 소리가 나는지 확인하며 천천히 반복해 보세요. 궁금한 주법(버징 해결, 코드 전환, 바레 코드, 피킹 등)을 말씀해 주시면 더 자세히 알려드릴게요!`;
+        }
+
+        // AI 채팅 로그에 말풍선 추가
+        function appendChatMessage(role, text) {
+            const log = document.getElementById("ai-chat-log");
+            if (!log) return;
+
+            const wrapper = document.createElement("div");
+            wrapper.className = "flex items-start space-x-3";
+
+            if (role === "user") {
+                wrapper.innerHTML = `
+                    <span class="px-2 py-0.5 rounded bg-slate-700 text-slate-200 text-xs font-bold mt-0.5 shrink-0">나</span>
+                    <div class="text-slate-200">${text.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+                `;
+            } else {
+                wrapper.innerHTML = `
+                    <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-bold mt-0.5 shrink-0">AI 코치</span>
+                    <div class="text-slate-200 leading-relaxed">${text.replace(/\n/g, "<br>")}</div>
+                `;
+            }
+
+            log.appendChild(wrapper);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        // 실제 Gemini API 호출 + 로컬 스마트 코치 자동 폴백
+        async function callGeminiCoach(promptText, displayQuestion) {
+            const lesson = getCurrentLesson();
+            const levelName = CURRICULUM[state.currentLevel].label;
+
+            if (displayQuestion) {
+                appendChatMessage("user", displayQuestion);
+            }
+
+            const loadingId = `ai-loading-${Date.now()}`;
+            const log = document.getElementById("ai-chat-log");
+            const loadingEl = document.createElement("div");
+            loadingEl.id = loadingId;
+            loadingEl.className = "flex items-start space-x-3";
+            loadingEl.innerHTML = `
+                <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-bold mt-0.5 shrink-0">AI 코치</span>
+                <div class="text-indigo-300 text-xs flex items-center space-x-2 py-1">
+                    <i class="fa-solid fa-circle-notch fa-spin"></i>
+                    <span>연주 데이터와 질문을 분석하고 있습니다...</span>
+                </div>
+            `;
+            log.appendChild(loadingEl);
+            log.scrollTop = log.scrollHeight;
+
+            const removeLoading = () => {
+                const el = document.getElementById(loadingId);
+                if (el) el.remove();
+            };
+
+            const isRuntimePreview = window.self !== window.top;
+            const effectiveKey = state.userApiKey || "";
+
+            // 로컬 HTML 파일 실행 중이고 개인 API 키가 없으면 지능형 내장 코치로 즉시 응답
+            if (!effectiveKey && !isRuntimePreview) {
+                setTimeout(() => {
+                    removeLoading();
+                    const reply = generateLocalSmartCoachReply(promptText, lesson, levelName);
+                    state.lastCoachReply = reply;
+                    appendChatMessage("coach", reply);
+                }, 250);
+                return;
+            }
+
+            const systemPrompt = `당신은 친절하고 전문적인 1:1 기타 마스터 코치입니다.
+현재 학습자 등급: ${levelName}
+현재 레슨: ${lesson.title} (${lesson.guide})
+답변은 한국어로 간결하고 명확하게(3~4문장 이내) 실전 연습 팁 위주로 알려주세요.`;
+
+            state.aiChatHistory.push({ role: "user", parts: [{ text: promptText }] });
+            if (state.aiChatHistory.length > 10) state.aiChatHistory = state.aiChatHistory.slice(-10);
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${effectiveKey}`;
+            const payload = {
+                contents: state.aiChatHistory,
+                systemInstruction: { parts: [{ text: systemPrompt }] }
+            };
+
+            try {
+                const res = await fetch(apiUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                removeLoading();
+                if (replyText) {
+                    state.aiChatHistory.push({ role: "model", parts: [{ text: replyText }] });
+                    state.lastCoachReply = replyText;
+                    appendChatMessage("coach", replyText);
+                } else {
+                    const fallback = generateLocalSmartCoachReply(promptText, lesson, levelName);
+                    state.lastCoachReply = fallback;
+                    appendChatMessage("coach", fallback);
+                }
+            } catch (err) {
+                removeLoading();
+                const fallback = generateLocalSmartCoachReply(promptText, lesson, levelName);
+                state.lastCoachReply = fallback;
+                appendChatMessage("coach", fallback);
+            }
+        }
+
+        function speakCoachReply() {
+            if (!("speechSynthesis" in window)) return;
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(state.lastCoachReply);
+            utterance.lang = "ko-KR";
+            utterance.rate = 1.05;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        /**
+         * ============================================================================
+         * 7. UI 업데이트 및 이벤트 바인딩
+         * ============================================================================
+         */
+        function getCurrentLesson() {
+            return CURRICULUM[state.currentLevel].lessons[state.currentLessonIndex];
+        }
+
+        function loadLevel(levelKey) {
+            state.currentLevel = levelKey;
+            state.currentLessonIndex = 0;
+            state.practiceProgress = 0;
+            state.recentDetectedNotes = [];
+            state.recentCentsList = [];
+            state.accuracyHistory = [];
+
+            const levelData = CURRICULUM[levelKey];
+
+            // 등급 카드 선택 스타일 업데이트
+            document.querySelectorAll(".level-card").forEach(card => {
+                if (card.dataset.level === levelKey) {
+                    card.className = `level-card active text-left p-4 rounded-2xl bg-slate-800/80 border-2 ${levelData.borderClass} transition-all hover:bg-slate-800 shadow-lg`;
+                } else {
+                    card.className = "level-card text-left p-4 rounded-2xl bg-slate-800/40 border border-slate-700/80 transition-all hover:bg-slate-800";
+                }
+            });
+
+            // 상단 배지 업데이트
+            const badge = document.getElementById("current-level-badge");
+            badge.textContent = levelData.label;
+            badge.className = `text-xs font-medium px-2.5 py-1 rounded-full border ${levelData.badgeClass}`;
+
+            // 세부 레슨 드롭다운 채우기
+            const lessonSelect = document.getElementById("lesson-select");
+            lessonSelect.innerHTML = levelData.lessons.map((lesson, idx) =>
+                `<option value="${idx}">${idx + 1}. ${lesson.title}</option>`
+            ).join("");
+
+            updateLessonUI();
+        }
+
+        function updateLessonUI() {
+            const lesson = getCurrentLesson();
+            state.practiceProgress = 0;
+            state.holdStartTime = 0;
+            state.lastFeedbackMsg = "";
+
+            document.getElementById("lesson-type-badge").textContent = lesson.typeLabel;
+            document.getElementById("lesson-title").textContent = lesson.title;
+            document.getElementById("lesson-desc").textContent = lesson.desc;
+            document.getElementById("target-note-display").textContent = lesson.targetNote;
+            document.getElementById("fingering-guide").textContent = lesson.guide;
+            document.getElementById("target-freq-display").textContent = lesson.freqText;
+
+            const tipEl = document.getElementById("lesson-tip-text");
+            if (tipEl) {
+                tipEl.textContent = lesson.type === "chord"
+                    ? `${lesson.targetNote} 연습 팁: 각 손가락 끝을 수직으로 세워 옆 줄을 건드리지 않도록 한 줄씩 튕겨 소리를 확인해 보세요!`
+                    : `${lesson.title} 연습 팁: 프렛 쇠막대 바로 옆을 누르고, 일정한 세기로 피킹하며 음정이 흔들리지 않는지 확인하세요!`;
+            }
+
+            document.getElementById("practice-progress-bar").style.width = "0%";
+            document.getElementById("practice-progress-text").textContent = "0%";
+
+            showInstantFeedback(`새 레슨 [${lesson.title}]이 준비되었습니다. 시범 소리를 먼저 들어보세요!`, "info");
+            renderFretboard();
+        }
+
+        // 실시간 즉각 피드백 배너 업데이트 함수 (중복 메시지 갱신 방지 포함)
+        function showInstantFeedback(message, type = "info") {
+            if (state.lastFeedbackMsg === message) return;
+            state.lastFeedbackMsg = message;
+
+            const box = document.getElementById("instant-feedback-box");
+            const textEl = document.getElementById("instant-feedback-text");
+            if (!box || !textEl) return;
+
+            textEl.textContent = message;
+
+            const iconEl = box.querySelector("i");
+            if (type === "success") {
+                box.className = "p-3 rounded-2xl bg-emerald-950/70 border border-emerald-500/40 text-xs sm:text-sm text-emerald-200 flex items-start space-x-2.5";
+                if (iconEl) iconEl.className = "fa-solid fa-circle-check text-emerald-400 mt-0.5 text-base";
+            } else if (type === "warning") {
+                box.className = "p-3 rounded-2xl bg-amber-950/70 border border-amber-500/40 text-xs sm:text-sm text-amber-200 flex items-start space-x-2.5";
+                if (iconEl) iconEl.className = "fa-solid fa-triangle-exclamation text-amber-400 mt-0.5 text-base";
+            } else if (type === "error") {
+                box.className = "p-3 rounded-2xl bg-rose-950/70 border border-rose-500/40 text-xs sm:text-sm text-rose-200 flex items-start space-x-2.5";
+                if (iconEl) iconEl.className = "fa-solid fa-circle-xmark text-rose-400 mt-0.5 text-base";
+            } else {
+                box.className = "p-3 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm text-slate-300 flex items-start space-x-2.5";
+                if (iconEl) iconEl.className = "fa-solid fa-circle-info text-amber-400 mt-0.5 text-base";
+            }
+        }
+
+        function startMetronomeLoop() {
+            if (state.metronomeInterval) clearInterval(state.metronomeInterval);
+
+            const leds = document.querySelectorAll("#beat-leds span");
+            let beat = 0;
+            const intervalMs = Math.round(60000 / state.bpm);
+
+            const tick = () => {
+                const currentBeat = beat % 4;
+                playMetronomeClickSound(currentBeat === 0);
+
+                leds.forEach((led, idx) => {
+                    if (idx === currentBeat) {
+                        led.className = currentBeat === 0
+                            ? "w-2 h-2 rounded-full bg-amber-400 scale-125 transition-all"
+                            : "w-2 h-2 rounded-full bg-sky-400 scale-110 transition-all";
+                    } else {
+                        led.className = "w-2 h-2 rounded-full bg-slate-600 transition-all";
+                    }
+                });
+                beat++;
+            };
+
+            tick();
+            state.metronomeInterval = setInterval(tick, intervalMs);
+        }
+
+        function toggleMetronome() {
+            const btn = document.getElementById("btn-metronome");
+            if (state.isMetronomeOn) {
+                clearInterval(state.metronomeInterval);
+                state.metronomeInterval = null;
+                state.isMetronomeOn = false;
+                btn.classList.remove("bg-amber-500/20", "text-amber-300");
+                document.querySelectorAll("#beat-leds span").forEach(led => {
+                    led.className = "w-2 h-2 rounded-full bg-slate-600";
+                });
+            } else {
+                getFallbackAudioContext();
+                state.isMetronomeOn = true;
+                btn.classList.add("bg-amber-500/20", "text-amber-300");
+                startMetronomeLoop();
+            }
+        }
+
+        function updateApiBadgeStatus() {
+            const badge = document.getElementById("ai-connection-badge");
+            if (!badge) return;
+            if (state.userApiKey) {
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1 animate-ping"></span>개인 API 키 연결됨`;
+            } else {
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1 animate-ping"></span>AI 준비됨`;
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            loadLevel("novice");
+            renderTunerButtons();
+            resizeVisualizerCanvas();
+            updateApiBadgeStatus();
+
+            window.addEventListener("resize", resizeVisualizerCanvas);
+            window.addEventListener("beforeunload", cleanupMicrophoneResources);
+
+            // API 키 설정 UI 이벤트
+            const keyInput = document.getElementById("input-gemini-key");
+            if (state.userApiKey) keyInput.value = state.userApiKey;
+
+            document.getElementById("btn-api-settings").addEventListener("click", () => {
+                document.getElementById("api-key-panel").classList.toggle("hidden");
+            });
+
+            document.getElementById("btn-save-api-key").addEventListener("click", () => {
+                const val = keyInput.value.trim();
+                state.userApiKey = val;
+                localStorage.setItem("gemini_guitar_api_key", val);
+                updateApiBadgeStatus();
+                document.getElementById("api-key-panel").classList.add("hidden");
+                appendChatMessage("coach", val ? "개인 Gemini API 키가 저장되었습니다! 이제 로컬 환경에서도 실제 AI 코치와 대화하실 수 있습니다." : "API 키가 비워져 기본 런타임 연결 모드로 전환되었습니다.");
+            });
+
+            document.getElementById("btn-clear-api-key").addEventListener("click", () => {
+                keyInput.value = "";
+                state.userApiKey = "";
+                localStorage.removeItem("gemini_guitar_api_key");
+                updateApiBadgeStatus();
+            });
+
+            // 등급 선택
+            document.querySelectorAll(".level-card").forEach(card => {
+                card.addEventListener("click", () => loadLevel(card.dataset.level));
+            });
+
+            // 세부 레슨 선택
+            document.getElementById("lesson-select").addEventListener("change", (e) => {
+                state.currentLessonIndex = parseInt(e.target.value, 10);
+                updateLessonUI();
+            });
+
+            // 다음 레슨
+            document.getElementById("btn-next-lesson").addEventListener("click", () => {
+                const lessons = CURRICULUM[state.currentLevel].lessons;
+                state.currentLessonIndex = (state.currentLessonIndex + 1) % lessons.length;
+                document.getElementById("lesson-select").value = state.currentLessonIndex;
+                updateLessonUI();
+            });
+
+            // 시범 소리 듣기
+            document.getElementById("btn-play-demo").addEventListener("click", () => {
+                const lesson = getCurrentLesson();
+                const isStrum = lesson.type === "chord";
+                playGuitarSound(lesson.demoNotes, isStrum);
+            });
+
+            // 마이크, 메트로놈, 튜너, 음성 듣기 버튼
+            document.getElementById("btn-mic-toggle").addEventListener("click", toggleMicrophone);
+            document.getElementById("btn-metronome").addEventListener("click", toggleMetronome);
+            document.getElementById("btn-speak-coach").addEventListener("click", speakCoachReply);
+
+            document.getElementById("btn-tuner-mode").addEventListener("click", () => {
+                const panel = document.getElementById("tuner-panel");
+                const btn = document.getElementById("btn-tuner-mode");
+                panel.classList.toggle("hidden");
+                state.isTunerMode = !panel.classList.contains("hidden");
+                state.lastFeedbackMsg = "";
+
+                if (state.isTunerMode) {
+                    btn.classList.add("bg-sky-500/20", "border-sky-400", "text-sky-300");
+                    showInstantFeedback("[표준 튜너 모드] 6개 개방현(E2-A2-D3-G3-B3-E4) 자동 조율 모드가 활성화되었습니다.", "info");
+                } else {
+                    btn.classList.remove("bg-sky-500/20", "border-sky-400", "text-sky-300");
+                    showInstantFeedback("레슨 연습 모드로 복귀했습니다.", "info");
+                }
+            });
+
+            // BPM 슬라이더 실시간 조절
+            document.getElementById("bpm-slider").addEventListener("input", (e) => {
+                state.bpm = parseInt(e.target.value, 10);
+                document.getElementById("bpm-display").textContent = `${state.bpm} BPM`;
+                if (state.isMetronomeOn) {
+                    startMetronomeLoop();
+                }
+            });
+
+            // AI 정밀 진단 요청
+            document.getElementById("btn-ai-analyze").addEventListener("click", () => {
+                const notesSummary = state.recentDetectedNotes.length > 0
+                    ? state.recentDetectedNotes.join(", ")
+                    : "아직 연주 소리 미입력";
+                const avgCents = state.recentCentsList.length > 0
+                    ? Math.round(state.recentCentsList.reduce((a, b) => a + b, 0) / state.recentCentsList.length)
+                    : 0;
+                const accSummary = state.accuracyHistory.length > 0
+                    ? state.accuracyHistory.slice(-6).join(", ")
+                    : "기록 없음";
+
+                const promptText = `실시간 연주 데이터 분석 요청:
+- 감지된 최근 음정: ${notesSummary}
+- 평균 피치 오차: ${avgCents} cents
+- 최근 판정 기록: ${accSummary}
+- 현재 숙련도: ${state.practiceProgress}%`;
+                callGeminiCoach(promptText, "내 최근 연주 데이터를 바탕으로 정밀 진단과 교정 팁을 알려주세요.");
+            });
+
+            // 빠른 추천 질문 버튼
+            document.querySelectorAll(".quick-q-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const q = btn.textContent.replace("💡", "").trim();
+                    callGeminiCoach(q, q);
+                });
+            });
+
+            // AI 코치 질문 폼 전송
+            document.getElementById("ai-chat-form").addEventListener("submit", (e) => {
+                e.preventDefault();
+                const input = document.getElementById("ai-question-input");
+                const question = input.value.trim();
+                if (!question) return;
+                input.value = "";
+                callGeminiCoach(question, question);
+            });
+        });
+    </script>
+</body>
+</html>
